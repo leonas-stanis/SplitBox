@@ -7,5 +7,6 @@ dependencies = [
     "luma.lcd>=2.13.0",
     "pillow>=10.0.0",
     "spidev>=3.6",
+    "evdev>=1.7.1; sys_platform == 'linux'",
     "rpi-lgpio>=0.6; sys_platform == 'linux'",
 ]

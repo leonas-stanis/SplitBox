@@ -142,8 +142,8 @@ static/              # SplitBox styles and timer JavaScript
 
 | Hardware Input | Encoder Interface Port | Pi 5 System Input | Software Role |
 | :--- | :--- | :--- | :--- |
-| **Arcade Button 1** | Terminal `K1` (2-Pin Harness) | USB HID Event / Gamepad `BTN_THUMB` | **Start / Split Action** |
-| **Arcade Button 2** | Terminal `K2` (2-Pin Harness) | USB HID Event / Gamepad `BTN_THUMB2` | **Reset Action** (2.5s continuous hold requirement) |
+| **Arcade Button 1** | Terminal `K1` (2-Pin Harness) | USB HID Event / Gamepad `BTN_TRIGGER` | **Start / Split Action** |
+| **Arcade Button 2** | Terminal `K2` (2-Pin Harness) | USB HID Event / Gamepad `BTN_THUMB` | **Reset Action** (2.5s continuous hold requirement) |
 | **USB Out** | USB Type-A Port | Pi 5 USB 3.0 / 2.0 Host Port | Plug-and-Play USB Gamepad Device (`/dev/input/js0`) |
 
 ---
