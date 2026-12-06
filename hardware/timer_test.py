@@ -53,6 +53,7 @@ RAINBOW = [
 EV_KEY = 1
 TOTAL_SPLITS = 5
 RESET_HOLD_SECONDS = 2.5
+K1_DEBOUNCE_SECONDS = 0.2
 FINISH_DISPLAY_SECONDS = 3.0
 FLASH_INTERVAL = 0.25
 FRAME_INTERVAL = 0.1
@@ -206,6 +207,7 @@ def run(display, devices, buttons: dict[int, str]) -> None:
     finish_is_best = False
     k2_down_at: float | None = None
     k2_reset_done = False
+    last_k1_at: float | None = None
     reset_notice_until = 0.0
     last_draw = 0.0
 
@@ -226,6 +228,13 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                             continue
 
                         if name == "K1" and event.value == 1 and finish_time is None:
+                            if (
+                                last_k1_at is not None
+                                and now - last_k1_at < K1_DEBOUNCE_SECONDS
+                            ):
+                                continue
+
+                            last_k1_at = now
                             if started_at is None:
                                 started_at = now
                                 split_count = 0
@@ -279,6 +288,7 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                 finished_at = None
                 finish_is_best = False
                 k2_reset_done = True
+                last_k1_at = None
                 reset_notice_until = now + 0.8
                 print("Reset")
 
@@ -293,6 +303,7 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                 finish_time = None
                 finished_at = None
                 finish_is_best = False
+                last_k1_at = None
                 print("Ready for next run")
 
             running = started_at is not None and finish_time is None
