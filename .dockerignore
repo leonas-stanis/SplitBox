@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.py[cod]
+.env
+.secret_key
+splitbox.db
+*.db-journal
+data
+hardware
+Screenshot*.png
+.DS_Store
