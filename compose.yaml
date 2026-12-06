@@ -1,0 +1,31 @@
+name: splitbox
+
+services:
+  web:
+    build: .
+    container_name: splitbox-web
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////data/splitbox.db
+      COOKIE_SECURE: "1"
+    volumes:
+      # SQLite lives outside the container so it survives rebuilds.
+      # On Linux/EC2: sudo mkdir -p data && sudo chown -R 10001:10001 data
+      - ./data:/data
+    ports:
+      # Nginx on the host proxies to this loopback-only port.
+      - "127.0.0.1:8000:8000"
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/').read()
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

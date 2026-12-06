@@ -6,6 +6,7 @@ venv/
 .env
 
 # App data and secrets
+data/
 splitbox.db
 *.db-journal
 .secret_key
