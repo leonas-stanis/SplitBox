@@ -1,0 +1,10 @@
+# Backend publisher/subscriber.
+# It can publish category loads to any device and read events from any device.
+user splitbox-server
+topic read splitbox/device/+/event
+topic write splitbox/device/+/load
+
+# Raspberry Pi deck. It can only read its own load topic and publish its own events.
+user splitbox-pi5
+topic read splitbox/device/pi5/load
+topic write splitbox/device/pi5/event

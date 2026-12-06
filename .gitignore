@@ -12,6 +12,8 @@ splitbox.db
 .secret_key
 SplitBox-Pair-Key.pem
 
+deploy/mosquitto/passwd
+deploy/mosquitto/certs/
 # Tooling and OS files
 node_modules/
 .DS_Store
