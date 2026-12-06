@@ -77,11 +77,199 @@ database/schema.sql  # generated SQLite schema
 init_db.py           # create the database from the models
 templates/           # Jinja pages (landing, auth, library, game, category, timer)
 static/              # SplitBox styles and timer JavaScript
+hardware/            # Pi 5 display, button and local timer tests
+  display_test.py
+  button_test.py
+  timer_test.py
+  pyproject.toml     # Pi-side luma.lcd, spidev, evdev and rpi-lgpio dependencies
 ```
 
 ---
 
-## 2. System Architecture & Data Flow
+## 2. Raspberry Pi 5 Hardware Setup
+
+The `hardware/` folder contains three local tests, in order of complexity:
+
+| File | Purpose |
+| :--- | :--- |
+| `display_test.py` | SPI LCD display smoke test. |
+| `button_test.py` | USB encoder K1/K2 detection test. |
+| `timer_test.py` | Combined display + button local timer. |
+
+All three run on the Pi in their own `hardware/.venv`; the web app does not
+import them.
+
+### Pi prerequisites
+
+Install the build tools, display/input dependencies and `evtest`:
+
+```bash
+sudo apt update
+sudo apt install -y swig build-essential python3-dev liblgpio-dev evtest
+```
+
+Install `uv` if it is not already present:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Enable SPI and add your user to the device groups:
+
+```bash
+sudo raspi-config nonint do_spi 0
+sudo usermod -aG spi,gpio,input "$USER"
+sudo reboot
+```
+
+After reconnecting:
+
+```bash
+ls -l /dev/spidev0.0
+groups
+```
+
+The SPI device must exist, and `spi`, `gpio` and `input` should appear in your
+groups.
+
+### Display test
+
+Wire the Waveshare 2.4" ILI9341 display:
+
+| Screen pin | Pi 5 pin | GPIO / function |
+| :--- | :--- | :--- |
+| VCC | 1 | 3.3V |
+| GND | 6 | Ground |
+| DIN | 19 | MOSI / GPIO10 |
+| CLK | 23 | SCLK / GPIO11 |
+| CS | 24 | CE0 / GPIO8 |
+| DC | 22 | GPIO25 |
+| RST | 13 | GPIO27 |
+| BL | 17 | 3.3V |
+
+The backlight is wired to 3.3V, so it is always on.
+
+```bash
+cd ~/SplitBox/hardware
+uv sync
+uv run python display_test.py
+```
+
+The standalone display test is portrait: the panel is configured as
+`width=320, height=240, rotate=1`, giving a logical 240x320 display. It runs
+green from `0.0` to `5.0`, gold from `5.0` to `10.0`, then flashes between
+`10.0` and `DONE`.
+
+### Button test
+
+The buttons are on the SJ@JX zero-delay USB encoder; they are USB HID devices,
+not GPIO buttons.
+
+| Hardware input | Encoder port | Linux event code | Software role |
+| :--- | :--- | :--- | :--- |
+| Arcade Button 1 | K1 | `BTN_TRIGGER` (288) | Start / split |
+| Arcade Button 2 | K2 | `BTN_THUMB` (289) | Reset hold |
+
+Verified against the SHANWAN Generic USB Joystick encoder. The encoder uses
+`BTN_TRIGGER` for K1 and `BTN_THUMB` for K2.
+
+Plug the encoder into a USB port, then:
+
+```bash
+cd ~/SplitBox/hardware
+uv sync
+uv run python button_test.py
+```
+
+Expected output:
+
+```text
+Monitoring:
+  /dev/input/event3  SHANWAN Generic USB Joystick
+Press K1 (BTN_TRIGGER) or K2 (BTN_THUMB). Ctrl+C to stop.
+K1: waiting | K2: waiting
+K1 detected
+K2 detected
+```
+
+If the codes differ, identify them with:
+
+```bash
+sudo evtest
+```
+
+Select the encoder device, press each button, and update `BUTTONS` in
+`button_test.py` if necessary.
+
+### Combined local timer
+
+`timer_test.py` combines the display and buttons into a local timer. It uses
+landscape `320x240` mode (`rotate=0`) with the SplitBox beige/rainbow window
+styling.
+
+```bash
+cd ~/SplitBox/hardware
+uv sync
+uv run python timer_test.py
+```
+
+| Control | Action |
+| :--- | :--- |
+| K1 while idle | Start the timer |
+| K1 while running | Record a split |
+| Hold K2 for 2.5 seconds | Reset to `00:00.000` with zero splits |
+| `Ctrl+C` | Stop and release the display/devices |
+
+The display shows elapsed time, split count, last split, K2 hold progress,
+and a `RESET` confirmation. If the screen is mounted upside down, change
+`PANEL_ROTATE = 0` to `2` in `timer_test.py`.
+
+### Hardware troubleshooting
+
+**`Failed to build lgpio` / `cannot find -llgpio`**
+
+```bash
+sudo apt update
+sudo apt install -y swig build-essential python3-dev liblgpio-dev
+cd ~/SplitBox/hardware
+rm -rf .venv
+uv sync
+```
+
+**`SPI device not found`**
+
+```bash
+sudo raspi-config nonint do_spi 0
+sudo reboot
+ls -l /dev/spidev0.0
+grep -nE 'spi|dtparam' /boot/firmware/config.txt
+```
+
+The config should contain `dtparam=spi=on`.
+
+**The display stays blank**
+
+- Check 3.3V power and ground.
+- Check MOSI, SCLK, CE0, DC GPIO25 and RST GPIO27.
+- Confirm `/dev/spidev0.0` exists.
+- Confirm your user is in the `spi` and `gpio` groups.
+
+**Colours look wrong**
+
+If red and green are swapped, add `bgr=True` to the `ili9341(...)` call.
+
+**Buttons are missing or mapped incorrectly**
+
+- Confirm the USB encoder is in gamepad mode.
+- Check `groups` and the `input` group.
+- Use `sudo evtest` to confirm the actual codes.
+- Do not wire K1/K2 to GPIO; the encoder handles them over USB.
+
+The next hardware milestone is MQTT category loading and cloud sync.
+
+---
+
+## 3. System Architecture & Data Flow
 
 ```
                                 [ AWS Cloud Infrastructure ]
@@ -111,7 +299,7 @@ static/              # SplitBox styles and timer JavaScript
 
 ---
 
-## 3. Bill of Materials (Zero-Solder Hardware Setup)
+## 4. Bill of Materials (Zero-Solder Hardware Setup)
 
 | Component | Specification | Interface & Wiring Method |
 | :--- | :--- | :--- |
@@ -123,7 +311,7 @@ static/              # SplitBox styles and timer JavaScript
 
 ---
 
-## 4. Prototype Hardware Pin & Interface Mapping Guide
+## 5. Prototype Hardware Pin & Interface Mapping Guide
 
 ### Display Interface Mapping (Waveshare 2.4" TFT SPI)
 
@@ -148,7 +336,7 @@ static/              # SplitBox styles and timer JavaScript
 
 ---
 
-## 5. Security Architecture
+## 6. Security Architecture
 
 - **Data in Transit:** All HTTP traffic will be enforced via TLS 1.3 / HTTPS through Nginx on AWS. IoT-to-server messaging will be strictly encrypted using MQTT over TLS (Port 8883) with mutual certificate verification.
 - **Data at Rest:** The prototype stores salted PBKDF2-SHA256 password hashes and parameterized SQLAlchemy queries. The target deployment moves to encrypted PostgreSQL volumes.
@@ -159,7 +347,7 @@ static/              # SplitBox styles and timer JavaScript
 
 ---
 
-## 6. Roadmap
+## 7. Roadmap
 
 - Replace the SQLite prototype store with the encrypted PostgreSQL target.
 - Move the Pi 5 hand-off from the template endpoint to MQTT over TLS with ACLs.
