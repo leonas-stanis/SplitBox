@@ -5,8 +5,9 @@ Run on the Raspberry Pi 5:
     uv run python timer_test.py
 
 K1 starts the timer and records splits. Hold K2 for 2.5 seconds to reset.
-The display is a 320x240 landscape SplitBox window. This test is local only;
-MQTT/cloud sync comes later.
+The timer finishes after five splits. The fifth-split time turns gold if it is
+the best time in this script run; otherwise the result flashes green for a
+few seconds before the next run starts from 00:00.000.
 """
 
 from __future__ import annotations
@@ -50,7 +51,10 @@ RAINBOW = [
 ]
 
 EV_KEY = 1
+TOTAL_SPLITS = 5
 RESET_HOLD_SECONDS = 2.5
+FINISH_DISPLAY_SECONDS = 3.0
+FLASH_INTERVAL = 0.25
 FRAME_INTERVAL = 0.1
 
 TITLE_FONT = load_font(14)
@@ -77,7 +81,6 @@ def draw_desktop(draw: ImageDraw.ImageDraw) -> None:
 
 
 def draw_window(draw: ImageDraw.ImageDraw, title: str) -> None:
-    # Classic Mac window with a hard shadow, rainbow strip and pinstriped bar.
     draw.rectangle((12, 12, 316, 236), fill=BLACK)
     draw.rectangle((8, 8, 312, 232), fill=PAPER, outline=BLACK, width=2)
 
@@ -90,7 +93,6 @@ def draw_window(draw: ImageDraw.ImageDraw, title: str) -> None:
     for line_y in range(11, 35, 3):
         draw.rectangle((8, line_y, 312, line_y + 1), fill=BLACK)
     draw.rectangle((8, 35, 312, 36), fill=BLACK)
-
     draw.rectangle((17, 17, 27, 27), fill=PAPER, outline=BLACK, width=1)
 
     title_width = int(draw.textlength(title, font=TITLE_FONT)) + 14
@@ -108,8 +110,12 @@ def draw_frame(
     draw: ImageDraw.ImageDraw,
     elapsed: float,
     running: bool,
+    finished: bool,
+    is_best: bool,
+    flash_on: bool,
     split_count: int,
     last_split: float | None,
+    best_time: float | None,
     k2_held_for: float | None,
     reset_notice: bool,
 ) -> None:
@@ -119,6 +125,9 @@ def draw_frame(
     if reset_notice:
         status = "RESET"
         color = GOLD
+    elif finished:
+        status = "NEW BEST" if is_best else "FINISHED"
+        color = GOLD if is_best else GREEN
     elif k2_held_for is not None:
         remaining = max(0.0, RESET_HOLD_SECONDS - k2_held_for)
         status = f"HOLD K2 {remaining:.1f}s"
@@ -130,16 +139,18 @@ def draw_frame(
         status = "READY - PRESS K1"
         color = INK
 
-    draw.text((WIDTH // 2, 50), status, font=LABEL_FONT, fill=color, anchor="mm")
-    draw.text(
-        (WIDTH // 2, 92),
-        format_time(elapsed if running else 0),
-        font=TIME_FONT,
-        fill=color,
-        anchor="mm",
-    )
+    timer_visible = not (finished and not is_best and not flash_on)
+    timer_text = format_time(elapsed) if timer_visible else ""
 
-    draw.text((22, 137), f"SPLITS  {split_count:02d}", font=SPLIT_FONT, fill=INK, anchor="lm")
+    draw.text((WIDTH // 2, 50), status, font=LABEL_FONT, fill=color, anchor="mm")
+    draw.text((WIDTH // 2, 92), timer_text, font=TIME_FONT, fill=color, anchor="mm")
+    draw.text(
+        (22, 137),
+        f"SPLITS  {min(split_count, TOTAL_SPLITS):02d}/{TOTAL_SPLITS}",
+        font=SPLIT_FONT,
+        fill=INK,
+        anchor="lm",
+    )
     draw.text(
         (298, 137),
         f"LAST  {format_time(last_split)}",
@@ -147,6 +158,17 @@ def draw_frame(
         fill=DIM,
         anchor="rm",
     )
+    draw.text(
+        (WIDTH // 2, 157),
+        f"BEST  {format_time(best_time)}",
+        font=LABEL_FONT,
+        fill=GOLD if finished and is_best else DIM,
+        anchor="mm",
+    )
+
+    if finished:
+        draw.text((WIDTH // 2, 207), "AUTO RESET", font=LABEL_FONT, fill=DIM, anchor="mm")
+        return
 
     bar_x, bar_y = 22, 176
     bar_w, bar_h = WIDTH - 44, 10
@@ -178,6 +200,10 @@ def run(display, devices, buttons: dict[int, str]) -> None:
     started_at: float | None = None
     split_count = 0
     last_split: float | None = None
+    best_time: float | None = None
+    finished_at: float | None = None
+    finish_time: float | None = None
+    finish_is_best = False
     k2_down_at: float | None = None
     k2_reset_done = False
     reset_notice_until = 0.0
@@ -199,7 +225,7 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                         if name is None:
                             continue
 
-                        if name == "K1" and event.value == 1:
+                        if name == "K1" and event.value == 1 and finish_time is None:
                             if started_at is None:
                                 started_at = now
                                 split_count = 0
@@ -209,7 +235,25 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                             else:
                                 split_count += 1
                                 last_split = now - started_at
-                                print(f"Split {split_count}: {format_time(last_split)}")
+                                print(
+                                    f"Split {split_count}/{TOTAL_SPLITS}: "
+                                    f"{format_time(last_split)}"
+                                )
+
+                                if split_count >= TOTAL_SPLITS:
+                                    finish_time = last_split
+                                    finished_at = now
+                                    finish_is_best = (
+                                        best_time is None or finish_time < best_time
+                                    )
+                                    if finish_is_best:
+                                        best_time = finish_time
+                                        print(f"New best: {format_time(finish_time)}")
+                                    else:
+                                        print(
+                                            f"Finished: {format_time(finish_time)} "
+                                            f"(best {format_time(best_time)})"
+                                        )
 
                         elif name == "K2":
                             if event.value == 1 and k2_down_at is None:
@@ -231,26 +275,58 @@ def run(display, devices, buttons: dict[int, str]) -> None:
                 started_at = None
                 split_count = 0
                 last_split = None
+                finish_time = None
+                finished_at = None
+                finish_is_best = False
                 k2_reset_done = True
                 reset_notice_until = now + 0.8
                 print("Reset")
 
+            if (
+                finish_time is not None
+                and finished_at is not None
+                and now - finished_at >= FINISH_DISPLAY_SECONDS
+            ):
+                started_at = None
+                split_count = 0
+                last_split = None
+                finish_time = None
+                finished_at = None
+                finish_is_best = False
+                print("Ready for next run")
+
+            running = started_at is not None and finish_time is None
+            finished = finish_time is not None
+            elapsed = (
+                finish_time
+                if finish_time is not None
+                else now - started_at
+                if started_at is not None
+                else 0.0
+            )
             held_for = (
                 now - k2_down_at
-                if k2_down_at is not None and not k2_reset_done
+                if k2_down_at is not None and not k2_reset_done and not finished
                 else None
             )
-            running = started_at is not None
-            elapsed = now - started_at if started_at is not None else 0.0
             reset_notice = now < reset_notice_until
+            flash_on = (
+                True
+                if not finished or finish_is_best
+                else int((now - finished_at) / FLASH_INTERVAL) % 2 == 0
+            )
 
             if now - last_draw >= FRAME_INTERVAL:
                 draw_frame(
                     draw,
                     elapsed,
                     running,
+                    finished,
+                    finish_is_best,
+                    flash_on,
                     split_count,
                     last_split,
+                    best_time,
                     held_for,
                     reset_notice,
                 )
@@ -307,7 +383,7 @@ def main() -> None:
         ecodes.BTN_THUMB: "K2",
     }
 
-    print("K1 = start/split | hold K2 2.5s = reset | Ctrl+C to stop")
+    print("K1 = start/split | finish after 5 splits | hold K2 2.5s = reset")
     try:
         run(display, devices, buttons)
     except KeyboardInterrupt:

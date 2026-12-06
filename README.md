@@ -216,13 +216,18 @@ uv run python timer_test.py
 | Control | Action |
 | :--- | :--- |
 | K1 while idle | Start the timer |
-| K1 while running | Record a split |
+| K1 while running | Record a split; the fifth split ends the run |
 | Hold K2 for 2.5 seconds | Reset to `00:00.000` with zero splits |
 | `Ctrl+C` | Stop and release the display/devices |
 
-The display shows elapsed time, split count, last split, K2 hold progress,
-and a `RESET` confirmation. If the screen is mounted upside down, change
-`PANEL_ROTATE = 0` to `2` in `timer_test.py`.
+The timer stops after five splits. If the final time beats the best time in the
+current script run, the result is gold. Otherwise the green result flashes for
+three seconds. The display then returns to a fresh `00:00.000` timer, keeping
+the best time for the next run. A K2 reset does not clear the best time.
+
+The display shows elapsed time, split count, last split, best time, K2 hold
+progress, and a `RESET` confirmation. If the screen is mounted upside down,
+change `PANEL_ROTATE = 0` to `2` in `timer_test.py`.
 
 ### Hardware troubleshooting
 
