@@ -4,49 +4,46 @@
 
 # SplitBox: IoT Speedrunning & Session Timer
 
-A hardware-backed, cloud-connected speedrunning timer built for the DkIT Software Development IoT module (2026-27). This project pairs a Raspberry Pi 5 with a simplified arcade-style dual-button control deck and an SPI display, communicating securely via MQTT over TLS with a FastAPI cloud backend hosted on AWS.
+A hardware-backed, cloud-connected speedrunning timer built for the DkIT Software Development IoT module (2026-27). SplitBox combines a Raspberry Pi 5 deck with a USB arcade button encoder and an SPI display, a FastAPI web application hosted on AWS, a SQLite database, and a Mosquitto MQTT broker secured with TLS and per-user ACLs.
 
 ---
 
-## 1. Web App Prototype (Current Milestone)
+## 1. Current Implementation
 
-The current build is a working FastAPI + SQLite web app. It covers the full
-single-user flow before the cloud and hardware stages are connected:
+The current build is a working end-to-end system:
 
 - Register, sign in and keep a signed-cookie session.
-- Add games, then open a game page to create categories.
-- Build each category's ordered split route with optional target times.
-- Time attempts with a LiveSplit-style start / split / undo / reset timer.
-- Compare live pace against the personal best (or target splits).
-- Save completed runs, show PB badges and delete run history.
-- Queue a category for the Pi 5 with a template hand-off button.
+- Add games and categories.
+- Build ordered split routes with optional cumulative target times.
+- Time runs in the browser with a LiveSplit-style timer, PB comparisons and run history.
+- Send a category route to the Raspberry Pi 5 over MQTT.
+- Run the route on the Pi using the arcade buttons and display.
+- Publish completed runs back over MQTT and save them into the web history.
+- Lock the shared prototype Pi to one website account.
 
-### Run it
+### Run locally
 
-The app is managed with `uv`, matching the class setup:
+The web app is managed with `uv`:
 
 ```bash
 uv sync
 uv run fastapi dev main.py
 ```
 
-Open <http://127.0.0.1:8000>. `fastapi dev` reloads on file changes.
-
-On startup the app creates `splitbox.db` and, if `SECRET_KEY` is not set, a
-local `.secret_key` for signing session cookies. Both are ignored by git. The
-tables can also be created directly with:
+Open <http://127.0.0.1:8000>. On startup the app creates `splitbox.db`; a local `.secret_key` is generated for session signing if `SECRET_KEY` is not set. Both are ignored by git.
 
 ```bash
-uv run python init_db.py
+uv run python init_db.py   # optional direct table creation
 ```
 
 ### Main flow
 
 1. Create an account on `/register`.
-2. Add a game on the dashboard — the whole game card opens its page.
-3. Add a category on the game page — it opens the category page.
+2. Add a game from the dashboard.
+3. Open the game and create a category.
 4. Add the ordered splits on the category page.
-5. Click **Open timer**, then **Send to Pi 5** when you are ready to hand off.
+5. Click **Send to Pi 5**, then run the route on the deck.
+6. Finished runs appear in the category's run history and update the PB.
 
 ### Timer shortcuts
 
@@ -56,65 +53,60 @@ uv run python init_db.py
 | `Backspace` | Undo the last split |
 | `R` | Reset the current attempt |
 
-### Pi 5 hand-off (template)
-
-The **Send to Pi 5** button on the category and timer pages calls
-`POST /api/categories/{id}/send-to-pi`. For now the endpoint returns the
-category payload and logs it to the server console. It is the seam for the MQTT
-over TLS publisher that will drive the Raspberry Pi 5 deck.
-
 ### Project layout
 
 ```text
-main.py              # FastAPI routes for pages and JSON endpoints
-auth.py              # session-backed current-user dependencies
-security.py          # PBKDF2 password hashing and local secret handling
+main.py              # FastAPI routes for pages, forms and JSON endpoints
+auth.py              # Session-backed current-user dependencies
+security.py          # Argon2id password hashing and local secret handling
 database.py          # SQLite engine, session factory and Base
 models.py            # User / Game / Category / Split / Run / RunSplit
-schemas.py           # run-save and Pi 5 payload schemas
-formatters.py        # clock, delta and target-time parsing
-database/schema.sql  # generated SQLite schema
-init_db.py           # create the database from the models
+schemas.py           # Run-save and Pi 5 payload schemas
+formatters.py        # Clock, delta, date and target-time parsing
+mqtt_service.py      # Backend MQTT publisher/subscriber
+run_service.py       # Shared run persistence and MQTT event handler
+pi_access.py         # Single-owner guard for the shared prototype Pi
+init_db.py           # Create tables directly from the models
+database/schema.sql  # Generated SQLite schema reference
 templates/           # Jinja pages (landing, auth, library, game, category, timer)
-static/              # SplitBox styles and timer JavaScript
-hardware/            # Pi 5 display, button and local timer tests
-  display_test.py
-  button_test.py
-  timer_test.py
-  pyproject.toml     # Pi-side luma.lcd, spidev, evdev and rpi-lgpio dependencies
+static/              # SplitBox CSS, browser timer JS and icons
+Dockerfile           # FastAPI web image
+compose.yaml         # Web + Mosquitto Docker stack
+deploy/mosquitto/    # Mosquitto config, ACLs, ignored credentials/certs
+hardware/            # Raspberry Pi 5 application and hardware tests
+  splitbox_pi.py     # production Pi entry point
+  mqtt_client.py     # Pi MQTT bridge
+  mqtt_test.py       # standalone MQTT verification
+  display_test.py    # SPI display test
+  button_test.py     # USB encoder test
+  timer_test.py      # independent local timer test
 ```
 
 ---
 
 ## 2. Raspberry Pi 5 Hardware Setup
 
-The `hardware/` folder contains three local tests, in order of complexity:
+The `hardware/` folder contains the production application and independent tests:
 
 | File | Purpose |
 | :--- | :--- |
-| `display_test.py` | SPI LCD display smoke test. |
-| `button_test.py` | USB encoder K1/K2 detection test. |
-| `timer_test.py` | Combined display + button local timer. |
+| `splitbox_pi.py` | Production Pi application: display, buttons, timer and MQTT |
+| `display_test.py` | SPI LCD display smoke test |
+| `button_test.py` | USB encoder K1/K2 detection test |
+| `timer_test.py` | Local display + button timer test |
+| `mqtt_test.py` | Standalone MQTT route/event test |
 
-All three run on the Pi in their own `hardware/.venv`; the web app does not
-import them.
+The tests are independent of the production application.
 
 ### Pi prerequisites
 
-Install the build tools, display/input dependencies and `evtest`:
-
 ```bash
 sudo apt update
-sudo apt install -y swig build-essential python3-dev liblgpio-dev evtest
-```
-
-Install `uv` if it is not already present:
-
-```bash
+sudo apt install -y swig build-essential python3-dev liblgpio-dev evtest mosquitto-clients
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Enable SPI and add your user to the device groups:
+Enable SPI and join the relevant groups:
 
 ```bash
 sudo raspi-config nonint do_spi 0
@@ -129,12 +121,7 @@ ls -l /dev/spidev0.0
 groups
 ```
 
-The SPI device must exist, and `spi`, `gpio` and `input` should appear in your
-groups.
-
-### Display test
-
-Wire the Waveshare 2.4" ILI9341 display:
+### Display wiring
 
 | Screen pin | Pi 5 pin | GPIO / function |
 | :--- | :--- | :--- |
@@ -155,153 +142,197 @@ uv sync
 uv run python display_test.py
 ```
 
-The standalone display test is portrait: the panel is configured as
-`width=320, height=240, rotate=1`, giving a logical 240x320 display. It runs
-green from `0.0` to `5.0`, gold from `5.0` to `10.0`, then flashes between
-`10.0` and `DONE`.
+The display smoke test is portrait (`320x240` panel with `rotate=1`, logical `240x320`). It runs green from `0.0` to `5.0`, gold from `5.0` to `10.0`, then flashes `10.0` / `DONE`.
 
-### Button test
-
-The buttons are on the SJ@JX zero-delay USB encoder; they are USB HID devices,
-not GPIO buttons.
+### Button mapping
 
 | Hardware input | Encoder port | Linux event code | Software role |
 | :--- | :--- | :--- | :--- |
 | Arcade Button 1 | K1 | `BTN_TRIGGER` (288) | Start / split |
 | Arcade Button 2 | K2 | `BTN_THUMB` (289) | Reset hold |
 
-Verified against the SHANWAN Generic USB Joystick encoder. The encoder uses
-`BTN_TRIGGER` for K1 and `BTN_THUMB` for K2.
-
-Plug the encoder into a USB port, then:
+Verified against the SHANWAN Generic USB Joystick encoder.
 
 ```bash
-cd ~/SplitBox/hardware
-uv sync
 uv run python button_test.py
 ```
 
-Expected output:
+If the codes differ, identify them with `sudo evtest` and update `BUTTONS` in `button_test.py`.
 
-```text
-Monitoring:
-  /dev/input/event3  SHANWAN Generic USB Joystick
-Press K1 (BTN_TRIGGER) or K2 (BTN_THUMB). Ctrl+C to stop.
-K1: waiting | K2: waiting
-K1 detected
-K2 detected
-```
+### Local hardware timer
 
-If the codes differ, identify them with:
+`timer_test.py` combines the display and buttons without touching MQTT:
 
 ```bash
-sudo evtest
-```
-
-Select the encoder device, press each button, and update `BUTTONS` in
-`button_test.py` if necessary.
-
-### Combined local timer
-
-`timer_test.py` combines the display and buttons into a local timer. It uses
-landscape `320x240` mode (`rotate=0`) with the SplitBox beige/rainbow window
-styling.
-
-```bash
-cd ~/SplitBox/hardware
-uv sync
 uv run python timer_test.py
 ```
 
-| Control | Action |
-| :--- | :--- |
-| K1 while idle | Start the timer |
-| K1 while running | Record a split; the fifth split ends the run |
-| Hold K2 for 2.5 seconds | Reset to `00:00.000` with zero splits |
-| `Ctrl+C` | Stop and release the display/devices |
+- K1 starts the timer and records up to five splits.
+- K1 presses within 200 ms of an accepted press are ignored to prevent bounce.
+- Hold K2 for 2.5 seconds to reset.
+- The fifth split ends the run; a new best is shown gold, otherwise the result flashes green before resetting.
 
-The timer stops after five splits. K1 presses within 200 ms of an accepted
-press are ignored to prevent bounce or a held button creating an accidental
-split. If the final time beats the best time in the current script run, the
-result is gold. Otherwise the green result flashes for three seconds. The display then returns to a fresh `00:00.000` timer, keeping
-the best time for the next run. A K2 reset does not clear the best time.
+This test uses landscape `320x240` (`rotate=0`) and the SplitBox beige/rainbow Mac-style window.
 
-The display shows elapsed time, split count, last split, best time, K2 hold
-progress, and a `RESET` confirmation. If the screen is mounted upside down,
-change `PANEL_ROTATE = 0` to `2` in `timer_test.py`.
+### Standalone MQTT test
+
+On the Pi:
+
+```bash
+export MQTT_HOST=mqtt.splitboxtimer.fit
+export MQTT_PORT=8883
+export MQTT_USERNAME=splitbox-pi5
+export MQTT_PASSWORD='your-pi-password!'
+export MQTT_CA_CERT=/etc/ssl/certs/ca-certificates.crt
+export MQTT_DEVICE_ID=pi5
+
+cd ~/SplitBox/hardware
+uv run python mqtt_test.py
+```
+
+Click **Send to Pi 5** in the web app. The test prints the loaded category and split list. Use `--publish-test` to test the Pi-to-server event path.
+
+### Production Pi application
+
+`splitbox_pi.py` is the real Pi entry point. It loads category routes, runs the timer against those splits, publishes `run_finished`, and queues runs while MQTT is offline.
+
+Create `/etc/splitbox-pi.env`:
+
+```bash
+MQTT_HOST=mqtt.splitboxtimer.fit
+MQTT_PORT=8883
+MQTT_USERNAME=splitbox-pi5
+MQTT_PASSWORD=your-pi-password!
+MQTT_CA_CERT=/etc/ssl/certs/ca-certificates.crt
+MQTT_DEVICE_ID=pi5
+```
+
+Install the service:
+
+```ini
+[Unit]
+Description=SplitBox Pi timer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/SplitBox/hardware
+EnvironmentFile=/etc/splitbox-pi.env
+ExecStart=/home/YOUR_USER/SplitBox/hardware/.venv/bin/python splitbox_pi.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now splitbox-pi
+```
+
+After a pull, update dependencies and restart:
+
+```bash
+cd ~/SplitBox/hardware && uv sync
+sudo systemctl restart splitbox-pi
+```
 
 ### Hardware troubleshooting
 
-**`Failed to build lgpio` / `cannot find -llgpio`**
-
-```bash
-sudo apt update
-sudo apt install -y swig build-essential python3-dev liblgpio-dev
-cd ~/SplitBox/hardware
-rm -rf .venv
-uv sync
-```
-
-**`SPI device not found`**
-
-```bash
-sudo raspi-config nonint do_spi 0
-sudo reboot
-ls -l /dev/spidev0.0
-grep -nE 'spi|dtparam' /boot/firmware/config.txt
-```
-
-The config should contain `dtparam=spi=on`.
-
-**The display stays blank**
-
-- Check 3.3V power and ground.
-- Check MOSI, SCLK, CE0, DC GPIO25 and RST GPIO27.
-- Confirm `/dev/spidev0.0` exists.
-- Confirm your user is in the `spi` and `gpio` groups.
-
-**Colours look wrong**
-
-If red and green are swapped, add `bgr=True` to the `ili9341(...)` call.
-
-**Buttons are missing or mapped incorrectly**
-
-- Confirm the USB encoder is in gamepad mode.
-- Check `groups` and the `input` group.
-- Use `sudo evtest` to confirm the actual codes.
-- Do not wire K1/K2 to GPIO; the encoder handles them over USB.
-
-The next hardware milestone is MQTT category loading and cloud sync.
+- `lgpio` build errors: install `swig build-essential python3-dev liblgpio-dev`, remove `hardware/.venv`, then `uv sync`.
+- `SPI device not found`: enable SPI with `raspi-config`, confirm `/dev/spidev0.0`, and reboot.
+- Blank display: check 3.3V, ground and MOSI/SCLK/CE0/DC25/RST27 wiring.
+- Wrong colours: add `bgr=True` to the `ili9341(...)` call.
+- Wrong orientation: change `PANEL_ROTATE` in the relevant test/app.
+- MQTT TLS: use `/etc/ssl/certs/ca-certificates.crt` as the CA bundle.
 
 ---
 
-## 3. System Architecture & Data Flow
+## 3. System Architecture
 
-```
-                                [ AWS Cloud Infrastructure ]
-                               +----------------------------+
-                               |  Nginx Reverse Proxy       |
-                               |  TLS/HTTPS Termination     |
-                               +--------------+-------------+
-                                              |
-                                              v
-+-----------------------+     MQTT / TLS    +-----------------------+
-|  Hardware Timer Deck  | <===============> |  FastAPI Backend App  |
-|  (Raspberry Pi 5)     |   (Port 8883)     |  (REST API & DB Sync) |
-+-----------------------+                   +-----------+-----------+
-                                                        |
-                                                        v
-                                            +-----------------------+
-                                            | Encrypted PostgreSQL  |
-                                            | (Runs/Splits/PBs)     |
-                                            +-----------------------+
+### Deployed architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser"] -->|HTTPS 443| Nginx["Nginx on EC2<br/>Let's Encrypt TLS"]
+    Nginx -->|HTTP 127.0.0.1:8000| Web["Docker: FastAPI web app"]
+    Web -->|SQLAlchemy| DB[("SQLite volume<br/>/data/splitbox.db")]
+    Web <-->|MQTT over TLS 8883| Broker["Docker: Mosquitto broker"]
+    Pi["Raspberry Pi 5"] <-->|MQTT over TLS 8883<br/>mqtt.splitboxtimer.fit| Broker
+    Pi --> Display["Waveshare ILI9341<br/>SPI display"]
+    Pi --> Buttons["SJ@JX USB encoder<br/>K1 / K2"]
 ```
 
-### Data Flow Pipeline
-1. **IoT Edge Trigger:** The Raspberry Pi 5 receives input events via USB gamepad interface (SJ@JX Zero-Delay USB Encoder) driven by physical arcade buttons.
-2. **Local Processing:** Button 1 triggers start/split events. Button 2 triggers a timer reset when held continuously for 2.5 seconds.
-3. **Pub/Sub Transport:** Events are published over encrypted MQTT (`port 8883`) using TLS certificates and topic ACLs to the cloud broker.
-4. **Cloud Processing:** The FastAPI backend consumes MQTT payloads, logs run metrics into the encrypted PostgreSQL database, and serves live telemetry to the web dashboard.
+The web container and Mosquitto container share the Compose network. The web app reaches the broker through the `mqtt.splitboxtimer.fit` network alias, so the broker certificate hostname remains valid. The Pi reaches the broker through the public DNS name, Elastic IP and security group restricted to the Pi's current public IP.
+
+### Components
+
+| Component | Responsibility |
+| :--- | :--- |
+| Nginx | Public HTTPS endpoint, TLS termination, reverse proxy to FastAPI |
+| FastAPI web app | Jinja pages, form routes, session auth, REST endpoints and MQTT client |
+| SQLite | Users, games, categories, splits, runs and per-run split snapshots |
+| Mosquitto | Publish/subscribe transport between the web app and Pi |
+| Raspberry Pi 5 | Physical button input, timer state, SPI display and MQTT bridge |
+| Docker Compose | Runs the web app and broker as containers on the EC2 host |
+
+### Main data flow
+
+1. The browser sends a category ID to `POST /api/categories/{id}/send-to-pi`.
+2. FastAPI verifies the category owner and the configured `PI_OWNER_USERNAME`.
+3. FastAPI publishes a retained JSON route to `splitbox/device/pi5/load`.
+4. The Pi receives the route, displays the category/split count and freezes that route when K1 starts a run.
+5. On the final split, the Pi publishes a `run_finished` payload to `splitbox/device/pi5/event`.
+6. The backend validates the payload, checks that the category belongs to the Pi owner, inserts `Run` and `RunSplit` rows, and updates PB calculations.
+7. The next category page request shows the new run in history.
+
+### Database schema
+
+```text
+users 1─* games 1─* categories 1─* splits
+                        1─* runs 1─* run_splits
+```
+
+| Table | Purpose |
+| :--- | :--- |
+| `users` | Account identity, email and Argon2id password hash |
+| `games` | A user's game library |
+| `categories` | Routes belonging to a game |
+| `splits` | Ordered checkpoints, optional targets and position |
+| `runs` | Completed attempts, timestamps and total time |
+| `run_splits` | Per-split snapshot of segment and cumulative times |
+
+### MQTT topics and ACLs
+
+| Topic | Direction | Purpose |
+| :--- | :--- | :--- |
+| `splitbox/device/pi5/load` | Server → Pi | Retained category and split route |
+| `splitbox/device/pi5/event` | Pi → server | `run_finished` and diagnostic events |
+
+Mosquitto configuration:
+
+- TLS listener only on `8883`.
+- `allow_anonymous false`.
+- `splitbox-server` can write loads and read events.
+- `splitbox-pi5` can only read its own load topic and write its own event topic.
+- Port `1883` is never published.
+
+### Reflection and limitations
+
+This project is an extensive prototype rather than a production deployment. The choices below were deliberate for a single-Pi, single-instance demonstration; the right-hand column records what would need to change for a broader service.
+
+| Area | Prototype choice | Reflection / limitation |
+| :--- | :--- | :--- |
+| Database | SQLite volume on EBS | Simple and low-maintenance, but single-writer and unsuitable for multiple web workers or high availability. PostgreSQL would be the first scaling step. |
+| Web auth | Signed session cookies | Appropriate for the same-origin server-rendered app; no JWT/API token or CSRF tokens yet. Public deployment would need CSRF and rate limiting. |
+| Device ownership | `PI_OWNER_USERNAME` locks the single shared Pi to one account | Prevents other users from controlling the Pi, but users cannot register their own devices. A `Device` table and pairing flow would be the next security step. |
+| MQTT devices | One shared Pi user (`splitbox-pi5`) with topic ACLs | TLS and ACLs restrict access, but the credentials are shared for the demo. A real deployment needs per-device credentials and pairing. |
+| Horizontal scaling | Single web container and SQLite | No horizontal scaling or high availability. PostgreSQL/RDS and multiple workers would be required. |
+| Certificate renewal | MQTT certificates copied into the broker directory | Renewal works, but copying is manual. A renewal deploy hook would remove that operational risk. |
+| CSRF/rate limits | Not implemented | Acceptable for this local prototype, but not for a public multi-user service. |
+| Offline runs | Queued in memory on the Pi | Keeps the timer usable when MQTT drops, but a restart before reconnect loses the queue. Persisting it to disk would fix that. |
 
 ---
 
@@ -309,54 +340,163 @@ The next hardware milestone is MQTT category loading and cloud sync.
 
 | Component | Specification | Interface & Wiring Method |
 | :--- | :--- | :--- |
-| **Single Board Controller** | Raspberry Pi 5 | Core hardware node running Python HID reader, SPI screen driver, and MQTT client. |
-| **Display Module** | **Waveshare 2.4" LCD TFT Display Module** (240x320, ILI9341 Driver, SPI) | Connected directly to Pi 5 GPIO SPI header pins via Female-to-Female DuPont jumper cables. |
-| **Control Interface** | **SJ@JX DIY Arcade Game Button & Joystick Kit** (Zero-Delay USB Encoder Board) | Buttons connect to yellow encoder board via quick-connect 2-pin cables; encoder plugs into Pi 5 USB port. |
-| **Action Buttons (x2)** | 28mm Arcade Push Buttons (from SJ@JX kit) | Button 1 (Start/Split) and Button 2 (Reset Hold) wired to USB encoder ports. |
-| **Hardware Resistors** | None required | Debouncing and signal stabilization handled by hardware encoder IC. |
+| **Single Board Controller** | Raspberry Pi 5 | Core hardware node running Python HID reader, SPI screen driver and MQTT client. |
+| **Display Module** | Waveshare 2.4" LCD TFT (240x320, ILI9341, SPI) | Female-to-female DuPont cables to the Pi GPIO SPI header. |
+| **Control Interface** | SJ@JX DIY Arcade Game Button & Joystick Kit (Zero-Delay USB Encoder) | Buttons connect to the encoder via 2-pin harnesses; encoder plugs into USB. |
+| **Action Buttons (x2)** | 28mm arcade push buttons | K1 = start/split, K2 = reset hold. |
+| **Hardware Resistors** | None required | Debouncing handled by the encoder; software also debounces K1. |
 
 ---
 
-## 5. Prototype Hardware Pin & Interface Mapping Guide
+## 5. Prototype Hardware Pin & Interface Mapping
 
-### Display Interface Mapping (Waveshare 2.4" TFT SPI)
+### Display
 
-| Screen Pin | Target Pi 5 Pin | Physical Pin # | Function / Signal |
+| Screen pin | Pi 5 pin | Physical pin # | Function |
 | :--- | :--- | :--- | :--- |
-| **VCC** | 3.3V Power | Pin 1 | Power Input (3.3V) |
-| **GND** | Ground | Pin 6 | Ground |
-| **DIN** | SPI MOSI | Pin 19 | `SPI0_MOSI` (Master Out Slave In) |
-| **CLK** | SPI Clock | Pin 23 | `SPI0_SCLK` (Serial Clock) |
-| **CS** | SPI Chip Select | Pin 24 | `SPI0_CE0` (Chip Enable 0) |
-| **DC** | Data / Command | Pin 22 | `GPIO 25` (Data/Command Control) |
-| **RST** | Display Reset | Pin 13 | `GPIO 27` (Hardware Reset) |
-| **BL** | Backlight Control | Pin 17 | 3.3V Power / Backlight PWM |
+| VCC | 3.3V | 1 | Power |
+| GND | Ground | 6 | Ground |
+| DIN | SPI0_MOSI | 19 | Data out |
+| CLK | SPI0_SCLK | 23 | Clock |
+| CS | SPI0_CE0 | 24 | Chip select |
+| DC | GPIO25 | 22 | Data/command |
+| RST | GPIO27 | 13 | Display reset |
+| BL | 3.3V | 17 | Backlight |
 
-### USB Arcade Controller Interface (SJ@JX Zero-Delay Board)
+### USB encoder
 
-| Hardware Input | Encoder Interface Port | Pi 5 System Input | Software Role |
+| Hardware input | Encoder port | Linux input | Software role |
 | :--- | :--- | :--- | :--- |
-| **Arcade Button 1** | Terminal `K1` (2-Pin Harness) | USB HID Event / Gamepad `BTN_TRIGGER` | **Start / Split Action** |
-| **Arcade Button 2** | Terminal `K2` (2-Pin Harness) | USB HID Event / Gamepad `BTN_THUMB` | **Reset Action** (2.5s continuous hold requirement) |
-| **USB Out** | USB Type-A Port | Pi 5 USB 3.0 / 2.0 Host Port | Plug-and-Play USB Gamepad Device (`/dev/input/js0`) |
+| Arcade Button 1 | K1 | `BTN_TRIGGER` | Start / split |
+| Arcade Button 2 | K2 | `BTN_THUMB` | Reset hold |
+| USB out | USB-A | `/dev/input/event*` | USB HID gamepad |
 
 ---
 
 ## 6. Security Architecture
 
-- **Data in Transit:** All HTTP traffic will be enforced via TLS 1.3 / HTTPS through Nginx on AWS. IoT-to-server messaging will be strictly encrypted using MQTT over TLS (Port 8883) with mutual certificate verification.
-- **Data at Rest:** The prototype stores salted PBKDF2-SHA256 password hashes and parameterized SQLAlchemy queries. The target deployment moves to encrypted PostgreSQL volumes.
-- **Device & Channel Access:** MQTT brokers enforce strict Access Control Lists (ACLs) per client ID. API endpoints require JWT authentication.
-- **Secret Management:** `SECRET_KEY` is read from the environment when provided; locally, a one-time `.secret_key` is generated and ignored by git. Future API keys, database URLs and MQTT credentials stay in environment variables (`.env`).
+### Data in transit
+
+- Public web traffic is HTTPS via Nginx and Let's Encrypt.
+- `COOKIE_SECURE=1` ensures the session cookie is HTTPS-only.
+- MQTT uses TLS on `8883`; port `1883` is not exposed.
+- The Pi validates the broker certificate against the system CA bundle.
+- Security groups expose only `22`, `80`, `443` and the restricted MQTT `8883` port.
+
+### Data at rest
+
+- SQLite lives in a Docker-mounted `data/` directory on encrypted EBS.
+- The container runs as non-root UID `10001`.
+- Passwords use Argon2id hashes.
+- SQLAlchemy parameterizes database queries.
+- `.env`, `.secret_key`, MQTT passwords and broker certificates are gitignored.
+
+### Access control
+
+- Pages use signed sessions; API routes require an authenticated session.
+- Only the configured `PI_OWNER_USERNAME` can publish a route to the shared Pi.
+- MQTT run events are rejected unless the category belongs to the Pi owner.
+- Mosquitto disables anonymous access and uses separate server and Pi users with ACLs.
+- The browser never receives the MQTT credentials.
+
+### Known limitations
+
+- One shared Pi is locked to one account; users cannot register their own devices yet.
+- The Pi uses shared MQTT credentials rather than per-device credentials.
+- Forms do not yet use CSRF tokens.
+- SQLite is suitable for the prototype, not multiple web workers.
+- MQTT certificates are copied manually; renewal propagation is not automated.
+- Offline runs are queued in memory on the Pi and are lost if the process restarts before reconnecting.
 
 ---
 
+## 7. Docker Deployment
+
+The live deployment uses Docker for the web app and broker, while Nginx remains on the EC2 host for the existing domain and certificates.
+
+### Environment
+
+Create `/opt/splitbox/.env` (never commit it):
+
+```text
+SECRET_KEY=replace-with-a-random-secret
+MQTT_PASSWORD=your-server-mqtt-password
+PI_OWNER_USERNAME=your-website-username
+```
+
+```bash
+chmod 600 .env
+```
+
+### Data directory
+
+The web container runs as UID `10001`:
+
+```bash
+mkdir -p data
+sudo chown -R 10001:10001 data
+```
+
+### Start
+
+```bash
+docker compose build web
+docker compose up -d
+docker compose ps
+docker compose logs --tail=100 web
+```
+
+Check that the web log reports MQTT connectivity and that the broker is running.
+
+### Nginx
+
+Nginx proxies HTTPS traffic to the container:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    include proxy_params;
+}
+```
+
+TLS is issued with:
+
+```bash
+sudo certbot --nginx -d splitboxtimer.fit -d www.splitboxtimer.fit
+```
+
+MQTT uses a separate certificate for `mqtt.splitboxtimer.fit`, copied into `deploy/mosquitto/certs/` with UID `1883` ownership and `600` permissions on the private key.
+
+### Migrating from the systemd prototype
+
+```bash
+sudo systemctl stop splitbox
+sudo systemctl disable splitbox
+
+cd /opt/splitbox
+cp splitbox.db "splitbox.db.pre-docker-$(date +%F-%H%M)"
+mkdir -p data
+sudo cp splitbox.db data/splitbox.db
+sudo chown -R 10001:10001 data
+docker compose up -d
+```
+
+Rollback:
+
+```bash
+docker compose down
+sudo systemctl enable --now splitbox
+```
+
 ---
 
-## 7. Roadmap
+## 8. Roadmap
 
-- Replace the SQLite prototype store with the encrypted PostgreSQL target.
-- Move the Pi 5 hand-off from the template endpoint to MQTT over TLS with ACLs.
-- Add JWT/API authentication for the device and future cloud clients.
-- Mirror the live timer state on the Waveshare SPI display.
-- Add multi-user run comparison and cloud-backed personal bests.
+- Add a `Device` table so each user can register and own their own Pi.
+- Provision per-device MQTT usernames, passwords and ACLs instead of sharing `splitbox-pi5`.
+- Add device pairing codes and a device management page.
+- Move from SQLite to managed PostgreSQL for concurrency, backups and multi-worker deployment.
+- Add CSRF tokens and rate limiting to the public forms.
+- Automate MQTT certificate renewal/copying after Let's Encrypt renewal.
+- Persist the Pi's offline run queue to disk.
+- Add CI checks, tests and a deploy workflow.
