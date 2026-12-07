@@ -7,6 +7,7 @@ import logging
 import os
 import ssl
 from dataclasses import dataclass
+from typing import Any, Callable
 
 import paho.mqtt.client as mqtt
 
@@ -35,8 +36,13 @@ class MqttConfig:
 
 
 class MqttService:
-    def __init__(self, config: MqttConfig) -> None:
+    def __init__(
+        self,
+        config: MqttConfig,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
+    ) -> None:
         self.config = config
+        self.on_event = on_event
         self.client: mqtt.Client | None = None
 
     @property
@@ -118,3 +124,8 @@ class MqttService:
             logger.warning("Invalid MQTT payload: %s", exc)
             return
         logger.info("MQTT event on %s: %s", message.topic, payload)
+        if self.on_event is not None:
+            try:
+                self.on_event(message.topic, payload)
+            except Exception:
+                logger.exception("MQTT event handler failed")

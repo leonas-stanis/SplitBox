@@ -19,6 +19,7 @@ from auth import ApiUser, AuthRequired, CurrentUser, PageUser, SessionDep
 from database import Base, engine
 from formatters import format_clock, format_date, format_delta, parse_time_input
 from mqtt_service import MqttConfig, MqttService
+from run_service import handle_mqtt_event, save_run_record
 from security import get_secret_key, hash_password, verify_password
 import models
 import schemas
@@ -37,7 +38,10 @@ templates.env.filters.update(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    mqtt_service = MqttService(MqttConfig.from_env())
+    mqtt_service = MqttService(
+        MqttConfig.from_env(),
+        on_event=handle_mqtt_event,
+    )
     app.state.mqtt = mqtt_service
     mqtt_service.start()
     try:
@@ -675,39 +679,12 @@ def send_to_pi(
 @app.post("/api/runs", name="save_run", response_model=schemas.RunSaved)
 def save_run(payload: schemas.RunCreate, db: SessionDep, user: ApiUser):
     category = owned_category(db, user, payload.category_id)
-    valid_split_ids = {split.id for split in category.splits}
-    if not payload.splits or any(
-        item.split_id not in valid_split_ids for item in payload.splits
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="The run does not match this category's split route.",
-        )
-
-    previous_best = category.personal_best
-    run = models.Run(
-        category_id=category.id,
-        started_at=payload.started_at,
-        finished_at=payload.finished_at,
-        total_ms=payload.total_ms,
-    )
-    for item in payload.splits:
-        run.splits.append(
-            models.RunSplit(
-                split_id=item.split_id,
-                name=item.name,
-                position=item.position,
-                segment_ms=item.segment_ms,
-                cumulative_ms=item.cumulative_ms,
-            )
-        )
-
-    db.add(run)
-    db.commit()
-    db.refresh(run)
+    try:
+        run, previous_best = save_run_record(db, category, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     is_pb = previous_best is None or run.total_ms < previous_best.total_ms
-    db.expire(category, ["runs"])
 
     return schemas.RunSaved(
         run_id=run.id,
