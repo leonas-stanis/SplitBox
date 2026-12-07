@@ -8,5 +8,6 @@ dependencies = [
     "pillow>=10.0.0",
     "spidev>=3.6",
     "evdev>=1.7.1; sys_platform == 'linux'",
+    "paho-mqtt>=2.1.0",
     "rpi-lgpio>=0.6; sys_platform == 'linux'",
 ]
