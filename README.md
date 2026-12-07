@@ -121,7 +121,15 @@ ls -l /dev/spidev0.0
 groups
 ```
 
-### Display wiring
+### Display wiring — Waveshare 2.4" ILI9341 module
+
+Hardware: **Waveshare 2.4-inch LCD TFT Display Module**, 240x320, ILI9341 controller, SPI interface.
+
+<p align="center">
+  <img src="hardware/fritzing.png" alt="Fritzing wiring diagram showing the Raspberry Pi 5, Waveshare 2.4-inch LCD and SJ@JX USB encoder" width="100%">
+</p>
+
+*Fritzing wiring diagram: Raspberry Pi 5, Waveshare 2.4-inch ILI9341 display and SJ@JX zero-delay USB encoder with K1/K2 buttons.*
 
 | Screen pin | Pi 5 pin | GPIO / function |
 | :--- | :--- | :--- |
@@ -144,14 +152,16 @@ uv run python display_test.py
 
 The display smoke test is portrait (`320x240` panel with `rotate=1`, logical `240x320`). It runs green from `0.0` to `5.0`, gold from `5.0` to `10.0`, then flashes `10.0` / `DONE`.
 
-### Button mapping
+### Button mapping — SJ@JX zero-delay encoder
+
+Hardware: **SJ@JX DIY Arcade Game Button & Joystick Kit** with its zero-delay USB encoder board. Linux enumerates the controller as **SHANWAN Generic USB Joystick**.
 
 | Hardware input | Encoder port | Linux event code | Software role |
 | :--- | :--- | :--- | :--- |
 | Arcade Button 1 | K1 | `BTN_TRIGGER` (288) | Start / split |
 | Arcade Button 2 | K2 | `BTN_THUMB` (289) | Reset hold |
 
-Verified against the SHANWAN Generic USB Joystick encoder.
+Verified against the supplied SJ@JX encoder, which reports itself as a SHANWAN Generic USB Joystick.
 
 ```bash
 uv run python button_test.py
@@ -342,7 +352,7 @@ This project is an extensive prototype rather than a production deployment. The 
 | :--- | :--- | :--- |
 | **Single Board Controller** | Raspberry Pi 5 | Core hardware node running Python HID reader, SPI screen driver and MQTT client. |
 | **Display Module** | Waveshare 2.4" LCD TFT (240x320, ILI9341, SPI) | Female-to-female DuPont cables to the Pi GPIO SPI header. |
-| **Control Interface** | SJ@JX DIY Arcade Game Button & Joystick Kit (Zero-Delay USB Encoder) | Buttons connect to the encoder via 2-pin harnesses; encoder plugs into USB. |
+| **Control Interface** | **SJ@JX DIY Arcade Game Button & Joystick Kit** with zero-delay USB encoder (enumerates as **SHANWAN Generic USB Joystick**) | Buttons connect to the encoder via 2-pin harnesses; encoder plugs into USB. |
 | **Action Buttons (x2)** | 28mm arcade push buttons | K1 = start/split, K2 = reset hold. |
 | **Hardware Resistors** | None required | Debouncing handled by the encoder; software also debounces K1. |
 
@@ -350,7 +360,9 @@ This project is an extensive prototype rather than a production deployment. The 
 
 ## 5. Prototype Hardware Pin & Interface Mapping
 
-### Display
+### Display — Waveshare 2.4" ILI9341
+
+The full visual wiring layout is in [`hardware/fritzing.png`](hardware/fritzing.png).
 
 | Screen pin | Pi 5 pin | Physical pin # | Function |
 | :--- | :--- | :--- | :--- |
@@ -363,7 +375,7 @@ This project is an extensive prototype rather than a production deployment. The 
 | RST | GPIO27 | 13 | Display reset |
 | BL | 3.3V | 17 | Backlight |
 
-### USB encoder
+### USB encoder — SJ@JX / SHANWAN
 
 | Hardware input | Encoder port | Linux input | Software role |
 | :--- | :--- | :--- | :--- |
