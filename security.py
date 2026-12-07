@@ -1,11 +1,12 @@
-import hashlib
-import hmac
 import os
 import secrets
 from pathlib import Path
 
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+
 SECRET_FILE = Path(__file__).with_name(".secret_key")
-PBKDF2_ITERATIONS = 240_000
+HASHER = PasswordHasher()
 
 
 def get_secret_key() -> str:
@@ -23,21 +24,12 @@ def get_secret_key() -> str:
     return key
 
 
-def hash_password(password: str) -> tuple[str, str]:
-    salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
-    )
-    return digest.hex(), salt.hex()
+def hash_password(password: str) -> str:
+    return HASHER.hash(password)
 
 
-def verify_password(password: str, password_hash: str, salt_hex: str) -> bool:
+def verify_password(password: str, password_hash: str) -> bool:
     try:
-        salt = bytes.fromhex(salt_hex)
-    except ValueError:
+        return HASHER.verify(password_hash, password)
+    except (VerificationError, InvalidHashError):
         return False
-
-    digest = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
-    )
-    return hmac.compare_digest(digest.hex(), password_hash)

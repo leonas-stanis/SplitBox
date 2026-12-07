@@ -5,8 +5,7 @@ CREATE TABLE users (
 	id INTEGER NOT NULL, 
 	username VARCHAR(20) NOT NULL, 
 	email VARCHAR(320) NOT NULL, 
-	password_hash VARCHAR(128) NOT NULL, 
-	password_salt VARCHAR(64) NOT NULL, 
+	password_hash VARCHAR(255) NOT NULL, 
 	created_at DATETIME NOT NULL, 
 	PRIMARY KEY (id)
 );

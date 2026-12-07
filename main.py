@@ -224,12 +224,11 @@ def register(
             form={"username": username, "email": email},
         )
 
-    password_hash, password_salt = hash_password(password)
+    password_hash = hash_password(password)
     user = models.User(
         username=username,
         email=email,
         password_hash=password_hash,
-        password_salt=password_salt,
     )
     db.add(user)
     try:
@@ -275,9 +274,7 @@ def login(
         )
     )
 
-    if user is None or not verify_password(
-        password, user.password_hash, user.password_salt
-    ):
+    if user is None or not verify_password(password, user.password_hash):
         return page(
             request,
             "login.html",
