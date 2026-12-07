@@ -18,6 +18,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from auth import ApiUser, AuthRequired, CurrentUser, PageUser, SessionDep
 from database import Base, engine
 from formatters import format_clock, format_date, format_delta, parse_time_input
+from mqtt_service import MqttConfig, MqttService
 from security import get_secret_key, hash_password, verify_password
 import models
 import schemas
@@ -36,7 +37,13 @@ templates.env.filters.update(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    yield
+    mqtt_service = MqttService(MqttConfig.from_env())
+    app.state.mqtt = mqtt_service
+    mqtt_service.start()
+    try:
+        yield
+    finally:
+        mqtt_service.stop()
 
 
 app = FastAPI(title="SplitBox", lifespan=lifespan)
@@ -630,7 +637,12 @@ def timer_page(
     name="send_to_pi",
     response_model=schemas.Pi5QueueResponse,
 )
-def send_to_pi(category_id: int, db: SessionDep, user: ApiUser):
+def send_to_pi(
+    request: Request,
+    category_id: int,
+    db: SessionDep,
+    user: ApiUser,
+):
     category = owned_category(db, user, category_id)
     payload = schemas.Pi5Payload(
         category_id=category.id,
@@ -645,13 +657,17 @@ def send_to_pi(category_id: int, db: SessionDep, user: ApiUser):
             for split in category.splits
         ],
     )
+    mqtt_service = getattr(request.app.state, "mqtt", None)
+    if mqtt_service is None or not mqtt_service.publish_load(payload.model_dump()):
+        raise HTTPException(
+            status_code=503,
+            detail="MQTT broker is not connected",
+        )
+
     logger.info("Queued category %s for Pi 5: %s", category.id, payload.model_dump())
     return schemas.Pi5QueueResponse(
         status="queued",
-        message=(
-            f"{category.name} queued for the Pi 5 hand-off "
-            "(template transport — hardware not connected yet)."
-        ),
+        message=f"{category.name} queued for the Pi 5 hand-off.",
         payload=payload,
     )
 

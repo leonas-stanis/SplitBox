@@ -10,6 +10,14 @@ services:
     environment:
       DATABASE_URL: sqlite:////data/splitbox.db
       COOKIE_SECURE: "1"
+      MQTT_HOST: mqtt.splitboxtimer.fit
+      MQTT_PORT: "8883"
+      MQTT_USERNAME: splitbox-server
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      MQTT_DEVICE_ID: pi5
+      MQTT_CA_CERT: /etc/ssl/certs/ca-certificates.crt
+    extra_hosts:
+      - "mqtt.splitboxtimer.fit:host-gateway"
     volumes:
       # SQLite lives outside the container so it survives rebuilds.
       # On Linux/EC2: sudo mkdir -p data && sudo chown -R 10001:10001 data
