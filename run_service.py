@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import SessionLocal
+from pi_access import is_pi_owned_category
 
 logger = logging.getLogger("splitbox.mqtt")
 
@@ -72,6 +73,9 @@ def handle_mqtt_event(topic: str, payload: dict[str, Any]) -> None:
         category = db.get(models.Category, category_id)
         if category is None:
             logger.warning("MQTT run references unknown category %s", category_id)
+            return
+        if not is_pi_owned_category(category):
+            logger.warning("MQTT run category %s is not owned by the Pi owner", category_id)
             return
 
         try:

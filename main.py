@@ -19,6 +19,7 @@ from auth import ApiUser, AuthRequired, CurrentUser, PageUser, SessionDep
 from database import Base, engine
 from formatters import format_clock, format_date, format_delta, parse_time_input
 from mqtt_service import MqttConfig, MqttService
+from pi_access import is_pi_owner
 from run_service import handle_mqtt_event, save_run_record
 from security import get_secret_key, hash_password, verify_password
 import models
@@ -437,6 +438,7 @@ def category_page(
         category=category,
         comparison=comparison_for(category),
         run_rows=run_rows,
+        can_send_to_pi=is_pi_owner(user),
     )
 
 
@@ -633,6 +635,7 @@ def timer_page(
         user=user,
         category=category,
         timer_data=timer_data,
+        can_send_to_pi=is_pi_owner(user),
     )
 
 
@@ -648,6 +651,12 @@ def send_to_pi(
     user: ApiUser,
 ):
     category = owned_category(db, user, category_id)
+    if not is_pi_owner(user):
+        raise HTTPException(
+            status_code=403,
+            detail="This Pi is locked to its owner.",
+        )
+
     payload = schemas.Pi5Payload(
         category_id=category.id,
         category_name=category.name,

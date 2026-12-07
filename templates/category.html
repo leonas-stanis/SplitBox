@@ -19,8 +19,10 @@
     </div>
     <div class="page-head-actions">
       <a class="btn btn-ghost" href="{{ url_for('game_page', game_id=category.game.id) }}">Back to game</a>
-      <button class="btn btn-ghost" type="button" data-send-pi="{{ category.id }}"
-              title="Template hand-off until the Pi 5 is connected">Send to Pi 5</button>
+      {% if can_send_to_pi %}
+        <button class="btn btn-ghost" type="button" data-send-pi="{{ category.id }}"
+                title="Send this route to the SplitBox Pi">Send to Pi 5</button>
+      {% endif %}
       {% if category.splits %}
         <a class="btn btn-primary" href="{{ url_for('timer_page', category_id=category.id) }}">Open timer</a>
       {% else %}
