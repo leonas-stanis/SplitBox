@@ -6,6 +6,10 @@
 
 A hardware-backed, cloud-connected speedrunning timer built for the DkIT Software Development IoT module (2026-27). SplitBox combines a Raspberry Pi 5 deck with a USB arcade button encoder and an SPI display, a FastAPI web application hosted on AWS, a SQLite database, and a Mosquitto MQTT broker secured with TLS and per-user ACLs.
 
+Found online at:
+https://splitboxtimer.fit/
+https://github.com/leonas-stanis/SplitBox
+
 ---
 
 ## 1. Current Implementation
@@ -266,13 +270,31 @@ sudo systemctl restart splitbox-pi
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] -->|HTTPS 443| Nginx["Nginx on EC2<br/>Let's Encrypt TLS"]
-    Nginx -->|HTTP 127.0.0.1:8000| Web["Docker: FastAPI web app"]
-    Web -->|SQLAlchemy| DB[("SQLite volume<br/>/data/splitbox.db")]
-    Web <-->|MQTT over TLS 8883| Broker["Docker: Mosquitto broker"]
-    Pi["Raspberry Pi 5"] <-->|MQTT over TLS 8883<br/>mqtt.splitboxtimer.fit| Broker
-    Pi --> Display["Waveshare ILI9341<br/>SPI display"]
-    Pi --> Buttons["SJ@JX USB encoder<br/>K1 / K2"]
+    Browser["Browser"]
+
+    subgraph AWS["AWS EC2"]
+        Nginx["Nginx<br/>HTTPS / Let's Encrypt"]
+        DB[("SQLite<br/>/data/splitbox.db")]
+
+        subgraph Compose["Docker Compose"]
+            Web["FastAPI web app"]
+            Broker["Mosquitto broker<br/>8883 / TLS"]
+        end
+    end
+
+    subgraph PiGroup["Raspberry Pi 5"]
+        Pi["Pi 5"]
+        Display["Waveshare ILI9341<br/>SPI display"]
+        Buttons["SJ@JX USB encoder<br/>K1 / K2"]
+    end
+
+    Browser -->|443| Nginx
+    Nginx -->|8000| Web
+    Web -->|SQLAlchemy| DB
+    Web <-->|MQTT/TLS| Broker
+    Broker <-->|MQTT/TLS| Pi
+    Pi --> Display
+    Pi --> Buttons
 ```
 
 The web container and Mosquitto container share the Compose network. The web app reaches the broker through the `mqtt.splitboxtimer.fit` network alias, so the broker certificate hostname remains valid. The Pi reaches the broker through the public DNS name, Elastic IP and security group restricted to the Pi's current public IP.
@@ -501,14 +523,3 @@ sudo systemctl enable --now splitbox
 ```
 
 ---
-
-## 8. Roadmap
-
-- Add a `Device` table so each user can register and own their own Pi.
-- Provision per-device MQTT usernames, passwords and ACLs instead of sharing `splitbox-pi5`.
-- Add device pairing codes and a device management page.
-- Move from SQLite to managed PostgreSQL for concurrency, backups and multi-worker deployment.
-- Add CSRF tokens and rate limiting to the public forms.
-- Automate MQTT certificate renewal/copying after Let's Encrypt renewal.
-- Persist the Pi's offline run queue to disk.
-- Add CI checks, tests and a deploy workflow.
